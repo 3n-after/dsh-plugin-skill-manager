@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Skill 管理器",
+    "description": "扫描、开关、导入、体检与搜索本机 DSH 会加载的 Skill。",
+    "detail": "docs/DETAIL.md"
+  }
+}

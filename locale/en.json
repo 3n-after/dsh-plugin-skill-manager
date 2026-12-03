@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Skill manager",
+    "description": "Scan, toggle, import, audit and search the skills DSH loads from this machine.",
+    "detail": "docs/DETAIL.md"
+  }
+}
