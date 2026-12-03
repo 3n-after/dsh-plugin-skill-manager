@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Scan, toggle, import, audit and search local DSH/Codex/Claude skills from one settings page.",
+  "description": "Scan, toggle, import, audit and search the local DSH skills from one settings page.",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./client.js",
