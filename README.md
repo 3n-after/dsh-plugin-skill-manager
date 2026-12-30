@@ -26,6 +26,9 @@ audit their frontmatter, and call them precisely from the message box.
   never what a skill *says*.
 - **GitHub market** search (or `owner/repo` direct install) that reuses the
   same import pipeline, so a market install is previewed and audited too.
+  Duplicates in the preview start as *skip* and are overwritten only when you
+  pick overwrite for that row; the result line reports how many were installed
+  and skipped.
 - **Usage stats** attributed from completed `skill` tool calls, labelled
   approximate, filterable for never-called "zombie" skills.
 - **Composer picker**: a control in the message box that inserts
@@ -48,7 +51,7 @@ dsh plugin --profile web add ./skill-manager
 No build step, no dependencies to install: the Host half is plain ESM and the
 Client half is a browser bundle served as-is. Restart DSH after installing.
 
-## Two surfaces, one page
+## Three surfaces, one page
 
 - **Settings → Skill manager** (`settings.section`), always registered.
 - **Global panel row** (`sidebar.panellist`, opt-in via `panelEnabled`) that
@@ -70,6 +73,7 @@ lock. Every value is editable from the settings page; writes are atomic.
 | `scopeOverrides` | `{}` | Restrict a skill to a workspace, keyed by skill key; `#workspace` suffix pins it to one directory. |
 | `githubToken` | `''` | GitHub API token, raising rate limits for market searches. |
 | `installDir` | `''` | Where ZIP and market installs land (default `~/.dsh/skills`). |
+| `keepImportSource` | `false` | Keep the extracted package directory after an install (debugging aid). |
 | `statsEnabled` | `true` | Collect usage counters. |
 | `panelEnabled` | `false` | Show the global panel row. |
 | `composerPicker` | `true` | Show the skill picker in the message box. |
@@ -88,10 +92,12 @@ next to the config.
 npm test        # node test/run.js, single process
 ```
 
-94 cases across scanning, toggling, ZIP safety (traversal, bombs, CRC),
+105 cases across scanning, toggling, ZIP safety (traversal, bombs, CRC),
 config locking, health checks, the HTTP API (master-switch silence,
-loopback/CORS guards, degradation without `ctx.skills` or `webServer`), and
-Client rendering (settings section, panel row, composer picker).
+loopback/CORS guards, degradation without `ctx.skills` or `webServer`),
+Client rendering (settings section, panel row, composer picker, import and
+market confirmation flows, accessibility semantics), and static text checks
+(key parity between languages, no hard-coded user-facing errors).
 
 ## Layout
 
@@ -106,6 +112,9 @@ lib/github-market.js  GitHub search/inspect/download
 client.js             Browser bundle: settings section, panel page, composer picker
 locale/               Display metadata (title/description/detail) per language
 docs/DETAIL.md         The detail-page document
+docs/PRINCIPLES.md     The durable decision rules this plugin follows
+docs/GOALS.md          What "good" means here, with baselines and results
+docs/RESEARCH.md       Pre-change findings and what the tests measured
 test/                 The test suite
 ```
 
@@ -139,6 +148,7 @@ diagnosis, no cloud account. The plugin never edits what a skill *says*.
 - **ZIP 导入**：先预览、再凭票确认；路径穿越、绝对路径、符号链接与压缩炸弹在写入前被拒绝；重复项可选覆盖或跳过。
 - **规范体检**：frontmatter、kebab-case 名称、描述、引用文件、调用开关；安全修复只改文件名/目录名，绝不改 skill 正文。
 - **GitHub 市场**：关键词搜索或 `owner/repo` 直装，复用同一导入管线，因此市场安装同样经过预览与安全校验。
+  预览里的重复项默认**跳过**，只有逐行选择覆盖才会覆盖；结果行会写明安装与跳过的数量。
 - **使用统计**：按已完成的 `skill` 工具调用归因，标注为「近似统计」，可筛选从未调用的僵尸 Skill。
 - **输入框技能选择器**：在输入框旁插入 `/技能名`，被编辑器认领为命令芯片，回车即执行该技能——精准调用而非让模型猜。
 
@@ -150,7 +160,7 @@ dsh plugin --profile web add https://github.com/3n-after/dsh-plugin-skill-manage
 
 本地目录安装同理：`dsh plugin --profile web add ./skill-manager`。无构建步骤、无需安装依赖；Host 半是纯 ESM，Client 半是浏览器 bundle 原样提供。安装后重启 DSH。
 
-## 两个界面，一页
+## 三个界面，一页
 
 - **设置 → Skill 管理器**（`settings.section`），常驻注册。
 - **全局面板行**（`sidebar.panellist`，由 `panelEnabled` 开关），点击后在主列打开同一页面。
@@ -166,4 +176,4 @@ dsh plugin --profile web add https://github.com/3n-after/dsh-plugin-skill-manage
 npm test        # node test/run.js，单进程运行
 ```
 
-94 个用例：扫描、开关、ZIP 安全（穿越、炸弹、CRC）、配置锁、体检、HTTP API（总开关静默、loopback/跨源守卫、无 `ctx.skills` 或 `webServer` 时降级）、Client 渲染（设置分区、面板行、输入框选择器）。
+105 个用例：扫描、开关、ZIP 安全（穿越、炸弹、CRC）、配置锁、体检、HTTP API（总开关静默、loopback/跨源守卫、无 `ctx.skills` 或 `webServer` 时降级）、Client 渲染（设置分区、面板行、输入框选择器、导入与市场确认流程、可访问性语义），以及静态文案检查（两种语言键一致、无硬编码错误）。

@@ -14,6 +14,7 @@ const FILES = [
   './skills-check.test.js',
   './skills-api.test.js',
   './client-render.test.js',
+  './client-text.test.js',
 ]
 
 for (const file of FILES) {

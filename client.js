@@ -141,6 +141,11 @@ window.__ModuleLoader__.load({
         pickerHint: 'Picking one inserts /name into the message; Enter then runs that skill.',
         close: 'Close',
         noDescription: 'No description in its frontmatter.',
+        loading: 'Loading…',
+        importTooLarge: '{name} is larger than the 64 MiB limit.',
+        importAction: 'Import action',
+        filterLabel: 'Filter skills',
+        statsFailed: 'failed',
       },
       zh: {
         sectionTitle: 'Skill 管理器',
@@ -248,6 +253,11 @@ window.__ModuleLoader__.load({
         pickerHint: '选择后会插入 /名称，回车即由该技能执行。',
         close: '关闭',
         noDescription: 'frontmatter 里没有描述。',
+        loading: '加载中…',
+        importTooLarge: '{name} 超过了 64 MiB 的上限。',
+        importAction: '导入方式',
+        filterLabel: '筛选 Skill',
+        statsFailed: '次失败',
       },
     }
 
@@ -362,7 +372,20 @@ window.__ModuleLoader__.load({
     }
 
     function Notice({ tone, children }) {
-      return h('div', { className: `${NS}-notice ${NS}-notice-${tone}` }, children)
+      // Errors interrupt the flow of a screen reader; everything else is a
+      // polite status so a success message is never announced mid-sentence.
+      const live =
+        tone === 'error'
+          ? { role: 'alert' }
+          : { role: 'status', 'aria-live': 'polite' }
+      return h('div', { className: `${NS}-notice ${NS}-notice-${tone}`, ...live }, children)
+    }
+
+    /** Fill `{name}` style placeholders in a translated string. */
+    function fillTemplate(template, values) {
+      return String(template ?? '').replace(/\{(\w+)\}/g, (match, key) =>
+        Object.hasOwn(values ?? {}, key) ? String(values[key]) : match,
+      )
     }
 
     function Empty({ children }) {
@@ -746,6 +769,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: `${NS}-input ${NS}-picker-search`,
             type: 'search',
+            'aria-label': t('pickerSearch'),
             placeholder: t('pickerSearch'),
             value: query,
             autoFocus: true,
@@ -906,15 +930,16 @@ window.__ModuleLoader__.load({
             label: skill.enabled ? t('disable') : t('enable'),
             onChange: (next) => onToggle(skill, next),
           }),
-          h(
-            'select',
-            {
-              className: `${NS}-select`,
-              value: skill.scope === 'project' ? 'project' : 'global',
-              disabled: busy,
-              title: t('colScope'),
-              onChange: (event) => onScope(skill, event.target.value),
-            },
+            h(
+              'select',
+              {
+                className: `${NS}-select`,
+                'aria-label': `${skill.name}: ${t('colScope')}`,
+                value: skill.scope === 'project' ? 'project' : 'global',
+                disabled: busy,
+                title: t('colScope'),
+                onChange: (event) => onScope(skill, event.target.value),
+              },
             h('option', { value: 'global' }, t('global')),
             h('option', { value: 'project' }, t('project')),
           ),
@@ -931,6 +956,9 @@ window.__ModuleLoader__.load({
       const [health, setHealth] = React.useState(null)
 
       React.useEffect(() => {
+        // Nothing to annotate until the inventory has arrived; skipping here
+        // avoids a throwaway pair of requests on every page open.
+        if (inventory.skills.length === 0) return undefined
         let alive = true
         void (async () => {
           try {
@@ -945,12 +973,13 @@ window.__ModuleLoader__.load({
         return () => {
           alive = false
         }
-      }, [inventory.skills.length])
+      }, [inventory.skills])
 
       // The health column is part of the list, not only of the Health tab: a
       // broken skill has to be visible while scanning the inventory, otherwise
       // the user has to run a separate report to learn about it.
       React.useEffect(() => {
+        if (inventory.skills.length === 0) return undefined
         let alive = true
         void (async () => {
           try {
@@ -970,7 +999,7 @@ window.__ModuleLoader__.load({
         return () => {
           alive = false
         }
-      }, [inventory.skills.length])
+      }, [inventory.skills])
 
       const matches = React.useMemo(() => {
         const needle = query.trim().toLowerCase()
@@ -1057,13 +1086,19 @@ window.__ModuleLoader__.load({
           h('input', {
             className: `${NS}-input ${NS}-grow`,
             type: 'search',
+            'aria-label': t('search'),
             value: query,
             placeholder: t('search'),
             onChange: (event) => setQuery(event.target.value),
           }),
           h(
             'select',
-            { className: `${NS}-select`, value: filter, onChange: (event) => setFilter(event.target.value) },
+            {
+              className: `${NS}-select`,
+              'aria-label': t('filterLabel'),
+              value: filter,
+              onChange: (event) => setFilter(event.target.value),
+            },
             h('option', { value: 'all' }, t('filterAll')),
             h('option', { value: 'enabled' }, t('filterEnabled')),
             h('option', { value: 'disabled' }, t('filterDisabled')),
@@ -1148,7 +1183,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ImportPanel({ t }) {
+    function ImportPanel({ t, inventory }) {
       const [file, setFile] = React.useState(null)
       const [preview, setPreview] = React.useState(null)
       const [decisions, setDecisions] = React.useState({})
@@ -1156,6 +1191,10 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [result, setResult] = React.useState(null)
       const inputRef = React.useRef(null)
+      /** Re-read the skill list so the new skills show up on this page. */
+      const refreshInventory = async () => {
+        if (typeof inventory?.reload === 'function') await inventory.reload()
+      }
 
       const choose = (event) => {
         const picked = event.target.files?.[0] ?? null
@@ -1164,7 +1203,7 @@ window.__ModuleLoader__.load({
         setError('')
         setDecisions({})
         if (picked !== null && picked.size > MAX_ARCHIVE_BYTES) {
-          setError(`${picked.name}: ${picked.size} bytes exceeds the 64 MiB limit`)
+          setError(fillTemplate(t('importTooLarge'), { name: picked.name }))
           setFile(null)
           return
         }
@@ -1185,7 +1224,9 @@ window.__ModuleLoader__.load({
           if (!response.ok) throw new Error(data?.error?.message ?? `HTTP ${response.status}`)
           setPreview(data)
           const next = {}
-          for (const row of data.skills ?? []) next[row.name] = row.action ?? 'install'
+          for (const row of data.skills ?? []) {
+            next[row.name] = row.action ?? (row.status === 'duplicate' ? 'skip' : 'install')
+          }
           setDecisions(next)
         } catch (failure) {
           setError(failure?.message ?? String(failure))
@@ -1208,6 +1249,12 @@ window.__ModuleLoader__.load({
           setResult(response.data)
           if (response.data?.error?.code === 'NO_SKILLS') setError(response.data.error.message)
           setPreview(null)
+          setDecisions({})
+          // A successful write has to be visible without a manual refresh:
+          // reload the inventory list, statistics and health badges together.
+          if (response.data?.error === undefined || response.data?.error === null) {
+            await refreshInventory()
+          }
         } catch (failure) {
           const message = String(failure?.message ?? failure)
           setError(/expired/i.test(message) ? t('tokenExpired') : message)
@@ -1226,6 +1273,7 @@ window.__ModuleLoader__.load({
             ref: inputRef,
             type: 'file',
             accept: '.zip,application/zip',
+            'aria-label': t('importPick'),
             className: `${NS}-file`,
             onChange: choose,
           }),
@@ -1295,6 +1343,7 @@ window.__ModuleLoader__.load({
                           'select',
                           {
                             className: `${NS}-select`,
+                            'aria-label': `${row.name}: ${t('importAction')}`,
                             value: decisions[row.name] ?? 'install',
                             onChange: (event) =>
                               setDecisions((prev) => ({ ...prev, [row.name]: event.target.value })),
@@ -1432,6 +1481,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [results, setResults] = React.useState(null)
       const [preview, setPreview] = React.useState(null)
+      const [decisions, setDecisions] = React.useState({})
       const [status, setStatus] = React.useState('')
 
       const saveToken = async () => {
@@ -1471,10 +1521,21 @@ window.__ModuleLoader__.load({
         setBusy('inspect')
         setError('')
         setResults(null)
+        setStatus('')
+        setPreview(null)
         try {
           const result = await postJson('/github/install', { repo: spec, preview: true })
           if (!result.ok) throw new Error(describeFailure(result))
-          setPreview({ ...result.data, spec })
+          const data = result.data
+          // The market reuses the archive pipeline, so its preview already
+          // follows the same rule: new skills are installed, duplicates wait
+          // for the user to pick skip or overwrite.
+          const next = {}
+          for (const row of data.skills ?? []) {
+            next[row.name] = row.action ?? (row.status === 'duplicate' ? 'skip' : 'install')
+          }
+          setDecisions(next)
+          setPreview({ ...data, spec })
         } catch (failure) {
           setError(failure?.message ?? String(failure))
         } finally {
@@ -1486,14 +1547,23 @@ window.__ModuleLoader__.load({
         if (preview === null) return
         setBusy('install')
         setError('')
+        setStatus('')
         try {
+          const rows = preview.skills ?? []
           const result = await postJson('/github/install', {
             repo: preview.spec,
-            decisions: (preview.skills ?? []).map((row) => ({ name: row.name, action: 'install' })),
+            decisions: rows.map((row) => ({
+              name: row.name,
+              action:
+                decisions[row.name] ?? row.action ?? (row.status === 'duplicate' ? 'skip' : 'install'),
+            })),
           })
           if (!result.ok) throw new Error(describeFailure(result))
-          setStatus(`${t('importDone')}: ${(result.data.installed ?? []).length}`)
+          const installed = (result.data.installed ?? []).length
+          const skipped = (result.data.skipped ?? []).length
+          setStatus(`${t('importDone')}: ${installed} · ${t('importSkipped')}: ${skipped}`)
           setPreview(null)
+          setDecisions({})
           await inventory.reload()
         } catch (failure) {
           setError(failure?.message ?? String(failure))
@@ -1511,6 +1581,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: `${NS}-input ${NS}-grow`,
             type: 'search',
+            'aria-label': t('marketQuery'),
             value: query,
             placeholder: t('marketPlaceholder'),
             onChange: (event) => setQuery(event.target.value),
@@ -1526,6 +1597,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: `${NS}-input ${NS}-grow`,
             type: 'text',
+            'aria-label': t('marketRepo'),
             value: repo,
             placeholder: t('marketRepo'),
             onChange: (event) => setRepo(event.target.value),
@@ -1538,6 +1610,7 @@ window.__ModuleLoader__.load({
           h('input', {
             className: `${NS}-input ${NS}-grow`,
             type: 'password',
+            'aria-label': t('marketToken'),
             value: token,
             placeholder: t('marketToken'),
             onChange: (event) => setToken(event.target.value),
@@ -1587,6 +1660,23 @@ window.__ModuleLoader__.load({
                     h('code', null, row.name),
                     ' ',
                     row.status === 'duplicate' ? h(Badge, { tone: 'warn' }, t('importDuplicate')) : h(Badge, { tone: 'ok' }, t('importNew')),
+                    ' ',
+                    h(
+                      'select',
+                      {
+                        className: `${NS}-select`,
+                        'aria-label': `${row.name}: ${t('importAction')}`,
+                        value: decisions[row.name] ?? row.action ?? 'skip',
+                        onChange: (event) =>
+                          setDecisions((prev) => ({ ...prev, [row.name]: event.target.value })),
+                      },
+                      h(
+                        'option',
+                        { value: row.status === 'duplicate' ? 'overwrite' : 'install' },
+                        row.status === 'duplicate' ? t('importOverwrite') : t('importInstall'),
+                      ),
+                      h('option', { value: 'skip' }, t('importSkip')),
+                    ),
                   ),
                 ),
               ),
@@ -1667,7 +1757,11 @@ window.__ModuleLoader__.load({
                       'ul',
                       null,
                       summary.toolCalls.map((row) =>
-                        h('li', { key: row.name }, `${row.name}: ${row.calls}${row.errors > 0 ? ` (${row.errors} failed)` : ''}`),
+                        h(
+                          'li',
+                          { key: row.name },
+                          `${row.name}: ${row.calls}${row.errors > 0 ? ` (${row.errors} ${t('statsFailed')})` : ''}`,
+                        ),
                       ),
                     ),
                   )
@@ -1753,6 +1847,25 @@ window.__ModuleLoader__.load({
       const panelOn = inventory.config?.panelEnabled === true
       const composerOn = inventory.config?.composerPicker !== false
       const isPage = surface === 'page'
+      const tabRefs = React.useRef({})
+
+      // Roving focus for the tab strip: Left/Right wrap, Home/End jump. The
+      // panel is mounted right after, so keyboard users get the same reach as
+      // a mouse click without leaving the tablist.
+      const moveTab = (event, index) => {
+        const key = event?.key
+        let nextIndex = -1
+        if (key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+        else if (key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
+        else if (key === 'Home') nextIndex = 0
+        else if (key === 'End') nextIndex = tabs.length - 1
+        if (nextIndex < 0) return
+        event.preventDefault?.()
+        const id = tabs[nextIndex][0]
+        setTab(id)
+        const node = tabRefs.current[id]
+        if (node && typeof node.focus === 'function') node.focus()
+      }
 
       return h(
         'div',
@@ -1823,27 +1936,43 @@ window.__ModuleLoader__.load({
               { className: `${NS}-body` },
               h(
                 'nav',
-                { className: `${NS}-tabs`, role: 'tablist' },
-                tabs.map(([id, label]) =>
+                { className: `${NS}-tabs`, role: 'tablist', 'aria-label': t('sectionTitle') },
+                tabs.map(([id, label], index) =>
                   h(
                     'button',
                     {
                       key: id,
+                      id: `${NS}-tab-${id}`,
                       type: 'button',
                       role: 'tab',
                       'aria-selected': tab === id ? 'true' : 'false',
+                      'aria-controls': `${NS}-tabpanel-${id}`,
+                      tabIndex: tab === id ? 0 : -1,
+                      ref: (node) => {
+                        tabRefs.current[id] = node
+                      },
                       className: `${NS}-tab${tab === id ? ` ${NS}-tab-active` : ''}`,
                       onClick: () => setTab(id),
+                      onKeyDown: (event) => moveTab(event, index),
                     },
                     label,
                   ),
                 ),
               ),
-              tab === 'skills' ? h(SkillsPanel, { t, locale, inventory }) : null,
-              tab === 'import' ? h(ImportPanel, { t }) : null,
-              tab === 'health' ? h(HealthPanel, { t, inventory }) : null,
-              tab === 'market' ? h(MarketPanel, { t, inventory }) : null,
-              tab === 'stats' ? h(StatsPanel, { t }) : null,
+              h(
+                'div',
+                {
+                  id: `${NS}-tabpanel-${tab}`,
+                  role: 'tabpanel',
+                  'aria-labelledby': `${NS}-tab-${tab}`,
+                  className: `${NS}-tabpanel`,
+                },
+                tab === 'skills' ? h(SkillsPanel, { t, locale, inventory }) : null,
+                tab === 'import' ? h(ImportPanel, { t, inventory }) : null,
+                tab === 'health' ? h(HealthPanel, { t, inventory }) : null,
+                tab === 'market' ? h(MarketPanel, { t, inventory }) : null,
+                tab === 'stats' ? h(StatsPanel, { t }) : null,
+              ),
             )
           : h(Notice, { tone: 'off' }, t('offNotice')),
         isPage && typeof onClose === 'function'
@@ -1875,6 +2004,8 @@ window.__ModuleLoader__.load({
 .${NS}-tabs { display:flex; gap:4px; border-bottom:1px solid var(--dsw-alias-border-l1); }
 .${NS}-tab { padding:6px 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--dsw-alias-label-secondary); font-size:12px; cursor:pointer; }
 .${NS}-tab-active { color:var(--dsw-alias-brand-primary); border-bottom-color:var(--dsw-alias-brand-primary); }
+.${NS}-tab:focus-visible, .${NS}-btn:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:-2px; }
+.${NS}-tabpanel { display:flex; flex-direction:column; gap:10px; }
 .${NS}-panel { display:flex; flex-direction:column; gap:10px; }
 .${NS}-toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .${NS}-grow { flex:1 1 200px; min-width:120px; }

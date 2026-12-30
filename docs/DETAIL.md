@@ -28,7 +28,7 @@ is what the next scan of those directories will show.
 | Panel surface | Optionally a row in the global sidebar panel list, opening the same page in the main column. Off by default. |
 | Composer picker | A control in the message box that inserts `/skill-name` for a skill you pick, so invocation is explicit instead of a model guess. On by default. |
 
-## Two surfaces, one page
+## One page, several seats
 
 The same `SkillManagerSection` renders in two seats:
 
@@ -159,7 +159,10 @@ anonymous limits are low; the page says so instead of failing obscurely.
 `POST /github/install` with `preview: true` downloads the archive through
 `codeload.github.com` (which is not rate-limited like the API), plans it, and
 returns the same shape as a ZIP preview. The confirm call installs from a fresh
-download.
+download and carries the per-row choices from the preview: a duplicate starts
+as *skip*, and only a row the user switched to *overwrite* replaces anything.
+The result reports the installed and skipped counts, and the page reloads the
+inventory so the new skills appear without pressing Refresh.
 
 A network failure, a rate limit, or a repository with no `SKILL.md` yields a
 structured error and leaves every local skill exactly as it was.
